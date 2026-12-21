@@ -16,56 +16,26 @@ The response is HTTP `200 OK` with the plain-text body `OK`. Press Ctrl+C to sto
 
 ## Deployment guide
 
-The robot's Raspberry Pi uses the `pi` account at `192.168.149.1`. The backend lives in `/home/pi/Robot-Backend-RoboDrive`. Connect the Mac and phones to the robot's Wi-Fi before testing.
+Connect the laptop to the robot hotspot. The Pi uses the `pi` account at `192.168.149.1`. These steps assume the robot's camera service is running and the MasterPi SDK is installed in `/home/pi/MasterPi`.
 
-### 1. Deploy the backend on the Raspberry Pi
+### 1. Start the robot backend
 
-SSH into the Pi from your Mac.
-
-```sh
-ssh pi@192.168.149.1
-```
-
-On the Pi, clone the backend into its server directory if the checkout is missing. The Pi needs GitHub access to the private repository.
+From the `Robot-Backend-RoboDrive` directory on the laptop, copy the backend files to the Pi.
 
 ```sh
-git clone --branch 1-add-robot-driving-api \
-  https://github.com/MaksimDmitriev/Robot-Backend-RoboDrive.git \
-  /home/pi/Robot-Backend-RoboDrive
+rsync -av server.py drive.py pi@192.168.149.1:Robot-Backend-RoboDrive/
 ```
 
-If the checkout already exists, update the issue branch in place.
-
-```sh
-cd /home/pi/Robot-Backend-RoboDrive
-git fetch origin
-git switch 1-add-robot-driving-api
-git pull --ff-only
-```
-
-Start the robot's MJPEG camera service. The backend expects `http://127.0.0.1:8080?action=stream` on the Pi by default. Set `ROBODRIVE_CAMERA_URL` before starting the backend if the camera uses a different URL.
-
-Start the backend in camera-only mode on the Pi.
-
-```sh
-cd /home/pi/Robot-Backend-RoboDrive
-ROBODRIVE_HOST=0.0.0.0 python3 server.py
-```
-
-In another terminal on your Mac, verify that the Pi is reachable and returns a camera frame.
-
-```sh
-curl -fsS http://192.168.149.1:8000/api/status
-curl -fsS http://192.168.149.1:8000/api/camera.jpg -o robot-frame.jpg
-```
-
-Open `robot-frame.jpg` to check the image. A `driveReady` value of `false` is expected in camera-only mode. If the frame request returns HTTP 503, check that the camera service is running. HTTP 502 indicates an invalid or incomplete camera stream.
-
-When the camera works, stop the backend with Ctrl+C. Lift the wheels for the first driving test, then restart the backend with the MasterPi SDK and a drive key. The following assumes the SDK is installed in `/home/pi/MasterPi`. After running `read`, type your chosen key and press Enter. The key is entered silently.
+On the Pi, change to the backend directory and run the read command by itself.
 
 ```sh
 cd /home/pi/Robot-Backend-RoboDrive
 read -rs ROBOT_DRIVE_KEY
+```
+
+When the terminal waits for input, manually type (or press Cmd+V to paste from the clipboard) `robotDriveKey1` and press Enter. The terminal hides the input. Then run:
+
+```sh
 PYTHONPATH="/home/pi/MasterPi:/home/pi/MasterPi/masterpi_sdk/common_sdk${PYTHONPATH:+:$PYTHONPATH}" \
 ROBODRIVE_HOST=0.0.0.0 \
 ROBODRIVE_DRIVE_KEY="$ROBOT_DRIVE_KEY" \
@@ -73,60 +43,64 @@ ROBODRIVE_WEB_ORIGINS="http://192.168.149.1:8082,http://localhost:8081,http://12
 python3 server.py
 ```
 
-Keep this terminal open while testing. For unattended startup, run the backend as a `systemd` service under `pi` with the same working directory and environment.
+Keep this terminal open.
 
-### 2. Run or install the iOS and Android apps
-
-For a first test, install an [SDK 58-compatible version of Expo Go](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/) on your phone. From the frontend checkout on your Mac, run:
+### 2. Check the backend from the laptop
 
 ```sh
-git fetch origin
-git switch 1-implement-controller-screens
-git pull --ff-only
-npm ci
+curl -fsSi -H 'Origin: http://192.168.149.1:8082' \
+  http://192.168.149.1:8000/api/status
+curl -fsS http://192.168.149.1:8000/api/camera.jpg -o robot-frame.jpg
 ```
 
-Create `.env.local` in the frontend checkout.
+Expect HTTP `200`, an `Access-Control-Allow-Origin: http://192.168.149.1:8082` header, and a valid `robot-frame.jpg`. This status request omits the key, so `"driveReady": false` is expected.
 
-```dotenv
-EXPO_PUBLIC_ROBODRIVE_URL=http://192.168.149.1:8000
-EXPO_PUBLIC_ROBODRIVE_DRIVE_KEY=your-matching-drive-key
-```
+### 3. Build and serve the web frontend
 
-Replace `your-matching-drive-key` with the value you entered on the Pi. Omit the drive key for a camera-only build. Expo embeds `EXPO_PUBLIC_` values in the app bundle, so keep drive-enabled builds on the trusted robot network. [Expo environment variables](https://docs.expo.dev/guides/environment-variables/)
+From the `React-Native-Frontend-RoboDrive` directory on the laptop, run `npm ci` if this is a fresh checkout. Then run the read command by itself.
 
 ```sh
+read -rs ROBOT_DRIVE_KEY
+```
+
+When the terminal waits for input, manually type `robotDriveKey1` (or press Cmd+V to paste from the clipboard) and press Enter. Use the same laptop terminal for the export:
+
+```sh
+EXPO_PUBLIC_ROBODRIVE_URL=http://192.168.149.1:8000 \
+EXPO_PUBLIC_ROBODRIVE_DRIVE_KEY="$ROBOT_DRIVE_KEY" \
+npx expo export --platform web
+
+rsync -av dist/ pi@192.168.149.1:React-Native-Frontend-RoboDrive/
+```
+
+In a separate terminal on the Pi, run the web server from `/home/pi`. Leave the backend running on port `8000`.
+
+```sh
+cd /home/pi
+python3 -m http.server 8082 --bind 192.168.149.1 \
+  --directory React-Native-Frontend-RoboDrive/
+```
+
+Open [RoboDrive](http://192.168.149.1:8082/) on the laptop. Click inside the page and test WASD with the wheels lifted. If the page was already open, hard-refresh it after copying a new web build.
+
+### 4. Run or install the iOS and Android apps
+
+Install [Expo Go for SDK 58](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/) on your phone. Connect it to the robot hotspot. From the frontend checkout on the laptop, use the same terminal and key you used for the web export. If you opened a new terminal, repeat the laptop's manual key entry in step 3.
+
+```sh
+EXPO_PUBLIC_ROBODRIVE_URL=http://192.168.149.1:8000 \
+EXPO_PUBLIC_ROBODRIVE_DRIVE_KEY="$ROBOT_DRIVE_KEY" \
 npx expo start --lan
 ```
 
-On iOS, scan the QR code with the Camera app and allow local network access if prompted. On Android, scan it from Expo Go. The Mac must keep running the Expo server while you use Expo Go.
+On iOS, scan the QR code with Camera and allow local network access if prompted. On Android, scan it from Expo Go. Keep the Expo server running on the laptop while using Expo Go.
 
-For an app that runs without the Mac, use an [Expo EAS internal distribution build](https://docs.expo.dev/build/internal-distribution/). Configure a build profile with `"distribution": "internal"` and set the same app environment values for that build.
+For an app that runs without the laptop, use [Expo EAS internal distribution](https://docs.expo.dev/build/internal-distribution/). Configure a build profile with `"distribution": "internal"` and supply the same backend URL and key to the build.
 
-- **Android** — Build an APK with that profile and open the EAS install link on the phone.
-- **iOS** — Use an Apple Developer Program account, register the iPhone with `eas device:create`, then build with the internal profile and open the EAS install link on the registered phone.
+- **Android** — Build an APK and open the EAS install link on the phone.
+- **iOS** — Use an Apple Developer Program account, register the iPhone with `eas device:create`, build with the internal profile, and open the EAS install link on the registered phone.
 
-For a standalone app, use an HTTPS backend, or configure the app to reach the Pi over local HTTP and allow the required local network access. [Android build properties](https://docs.expo.dev/versions/latest/sdk/build-properties/) · [Apple local network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [Apple transport security settings](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking)
-
-### 3. Deploy the web frontend
-
-From the frontend checkout on your Mac, keep `.env.local` configured as above. Export the web build and copy it to the Pi.
-
-```sh
-npx expo export --platform web
-rsync -av dist/ pi@192.168.149.1:robodrive-web/
-```
-
-Open a second SSH terminal and serve the exported files on port `8082`. Keep the backend running on port `8000`.
-
-```sh
-ssh pi@192.168.149.1
-python3 -m http.server 8082 --bind 192.168.149.1 --directory /home/pi/robodrive-web
-```
-
-Open [the RoboDrive web controller](http://192.168.149.1:8082) from a device on the robot's Wi-Fi. The backend startup command above allows this origin to send drive commands. For a permanent web server, serve `/home/pi/robodrive-web` with Nginx on port `8082`.
-
-If you deploy the frontend to an HTTPS host, configure a reachable HTTPS backend in `EXPO_PUBLIC_ROBODRIVE_URL`, add the exact web origin to `ROBODRIVE_WEB_ORIGINS`, and rebuild before uploading `dist/`. Keep the robot listener and drive-enabled builds on the trusted network. [Expo web publishing](https://docs.expo.dev/guides/publishing-websites/)
+Configure standalone apps to allow the Pi's local HTTP connection, or use an HTTPS backend. Expo embeds `EXPO_PUBLIC_` values in the app bundles. Keep drive-enabled builds on the trusted robot network. [Android build properties](https://docs.expo.dev/versions/latest/sdk/build-properties/) · [Apple local network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [Expo environment variables](https://docs.expo.dev/guides/environment-variables/)
 
 ## Controller API
 
