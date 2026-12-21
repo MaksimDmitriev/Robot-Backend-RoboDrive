@@ -18,7 +18,6 @@ CONTROLLER_PATHS = {"/api/status", "/api/camera.jpg", "/api/drive"}
 def first_jpeg(camera, boundary):
     """Read one complete JPEG from the camera feed within a bounded time and size."""
     delimiter = b"--" + boundary.encode("ascii")
-    next_part = b"\r\n" + delimiter
     buffer = bytearray()
     header_end = None
     length = None
@@ -31,6 +30,11 @@ def first_jpeg(camera, boundary):
         buffer.extend(chunk)
         if header_end is None:
             start = buffer.find(delimiter + b"\r\n")
+            if start < 0 and boundary.startswith("--"):
+                # MasterPi can advertise the delimiter itself as the boundary value.
+                start = buffer.find(delimiter[2:] + b"\r\n")
+                if start >= 0:
+                    delimiter = delimiter[2:]
             end = buffer.find(b"\r\n\r\n", start + len(delimiter)) if start >= 0 else -1
             if end < 0:
                 if len(buffer) > 8192:
@@ -43,6 +47,7 @@ def first_jpeg(camera, boundary):
                     if not 4 <= length <= CAMERA_LIMIT:
                         raise ValueError("Invalid camera frame size")
             header_end = end + 4
+            next_part = b"\r\n" + delimiter
             search_from = header_end
 
         if length is not None:

@@ -22,7 +22,12 @@ class CameraHandler(BaseHTTPRequestHandler):
             return
 
         self.send_response(200)
-        content_type = CONTENT_TYPE if self.path in ("/stream", "/sized", "/unsized", "/truncated") else "image/jpeg"
+        if self.path == "/masterpi":
+            content_type = "multipart/x-mixed-replace; boundary=--camera-frame"
+        elif self.path in ("/stream", "/sized", "/unsized", "/truncated"):
+            content_type = CONTENT_TYPE
+        else:
+            content_type = "image/jpeg"
         self.send_header("Content-Type", content_type)
         self.end_headers()
         if self.path == "/stream":
@@ -31,6 +36,8 @@ class CameraHandler(BaseHTTPRequestHandler):
         elif self.path == "/sized":
             self.wfile.write(SIZED_FRAME)
             self.server.finish_stream.wait(timeout=5)
+        elif self.path == "/masterpi":
+            self.wfile.write(SIZED_FRAME + SIZED_FRAME)
         elif self.path == "/unsized":
             self.wfile.write(FRAME + FRAME)
         elif self.path == "/truncated":
@@ -88,7 +95,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(response.status, 502)
 
     def test_reads_a_complete_jpeg_with_or_without_part_length(self):
-        for source in ("/sized", "/unsized"):
+        for source in ("/sized", "/unsized", "/masterpi"):
             with self.subTest(source=source):
                 _, viewer = self.connect(source)
                 viewer.request("GET", "/api/camera.jpg")
