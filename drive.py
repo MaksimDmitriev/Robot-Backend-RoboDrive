@@ -1,5 +1,4 @@
 import logging
-from math import atan2, degrees
 from threading import Condition, Thread
 from time import monotonic
 
@@ -85,8 +84,10 @@ def masterpi_drive():
         if not throttle and not steering:
             chassis.set_velocity(0, 0, 0)
             return
-        # MasterPi uses 90 degrees for forward. Use lateral translation for steering.
-        direction = degrees(atan2(throttle, steering)) % 360
-        chassis.set_velocity(30, direction, 0)
+        speed = 30 * abs(throttle)
+        direction = 270 if throttle < 0 else 90
+        # MasterPi treats positive yaw as clockwise rotation.
+        yaw_rate = 0.3 * steering
+        chassis.set_velocity(speed, direction, yaw_rate)
 
     return Drive(apply_motion)

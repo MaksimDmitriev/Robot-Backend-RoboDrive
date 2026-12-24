@@ -112,7 +112,7 @@ The frontend uses these routes alongside `GET /api/stream.mjpg`, which forwards 
 | `GET /api/camera.jpg` | One JPEG frame from the configured MJPEG camera. |
 | `POST /api/drive` | Accepts JSON such as `{"throttle":1,"steering":0}` and returns HTTP 204. Include the `X-RoboDrive-Key` header. |
 
-Throttle is `1` for forward, `-1` for reverse and `0` for neutral. Steering is `-1` for left, `1` for right and `0` for neutral. Steering uses the mecanum chassis's lateral movement and combines with throttle for diagonal movement. The server stops the chassis when both inputs are zero or after 400 ms without a successful command refresh.
+Throttle is `1` for forward (W), `-1` for reverse (S) and `0` for neutral. Steering is `-1` to turn left (A), `1` to turn right (D) and `0` for neutral. Steering rotates the chassis in place when throttle is zero and curves its path when driving forward or in reverse. The server stops the chassis when both inputs are zero or after 400 ms without a successful command refresh.
 
 Run the simulated camera and chassis tests with `python3 -m unittest`.
 
